@@ -1,0 +1,39 @@
+# Bytecode Python — recréé à l'exécution
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+
+# Secrets et config locale — jamais dans l'image
+.env
+.env.local
+.env*.local
+
+# Environnement virtuel local
+.venv
+venv
+env
+
+# Tests — non nécessaires en production
+tests/
+.pytest_cache
+conftest.py
+
+# Outils de dev
+Makefile
+.ruff_cache
+.mypy_cache
+
+# Artefacts build
+*.egg-info
+dist/
+build/
+
+# Git et IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Pycache imbriqués (alembic, etc.)
+alembic/versions/__pycache__

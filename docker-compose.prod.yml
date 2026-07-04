@@ -1,0 +1,125 @@
+# Portfolio RAG — configuration de production
+#
+# Usage :
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Premier démarrage (base vide) :
+#   docker compose -f docker-compose.prod.yml exec fastapi alembic upgrade head
+#
+# Obtenir les certificats SSL (avant le premier démarrage complet) :
+#   Voir nginx/README-ssl.md
+#
+# Variables d'environnement requises dans .env (racine projet) :
+#   POSTGRES_PASSWORD, OPENAI_API_KEY, ADMIN_API_KEY, RAG_API_KEY,
+#   AUTH_SECRET, ADMIN_EMAIL, ADMIN_HASHED_PASSWORD,
+#   NEXTJS_REVALIDATE_SECRET, DOMAIN (ex: tondomaine.com)
+
+services:
+
+  # ── PostgreSQL + pgvector ───────────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: portfolio_db
+    restart: always
+    environment:
+      POSTGRES_DB:       portfolio
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Port non exposé : accessible uniquement par fastapi sur le réseau interne
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d portfolio"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI ─────────────────────────────────────────────────────────────────
+  fastapi:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+      target: runner
+    container_name: portfolio_api
+    restart: always
+    environment:
+      DATABASE_URL:             postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/portfolio
+      OPENAI_API_KEY:           ${OPENAI_API_KEY}
+      ADMIN_API_KEY:            ${ADMIN_API_KEY}
+      RAG_API_KEY:              ${RAG_API_KEY}
+      ENVIRONMENT:              production
+      DEBUG:                    "false"
+      # CORS_ORIGINS doit lister exactement le domaine front (sans trailing slash)
+      CORS_ORIGINS:             '["https://${DOMAIN}"]'
+      # Next.js est accessible via son nom de service sur le réseau interne Docker
+      NEXTJS_REVALIDATE_URL:    http://frontend:3000
+      NEXTJS_REVALIDATE_SECRET: ${NEXTJS_REVALIDATE_SECRET}
+    env_file:
+      - ./Backend/.env.prod
+    # Port non exposé : nginx proxie vers fastapi:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ── Next.js standalone ──────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+      target: runner
+      args:
+        # Inlinée au build par webpack → pointe sur nginx (URL publique)
+        NEXT_PUBLIC_API_URL: https://${DOMAIN}/api
+    container_name: portfolio_next
+    restart: always
+    environment:
+      AUTH_SECRET:              ${AUTH_SECRET}
+      AUTH_URL:                 https://${DOMAIN}
+      ADMIN_EMAIL:              ${ADMIN_EMAIL}
+      ADMIN_HASHED_PASSWORD:    ${ADMIN_HASHED_PASSWORD}
+      NEXTJS_REVALIDATE_SECRET: ${NEXTJS_REVALIDATE_SECRET}
+      # Appels server-side (Server Components / API routes) → réseau Docker interne
+      FASTAPI_INTERNAL_URL:     http://fastapi:8000
+    env_file:
+      - ./Frontend/.env.prod
+    # Port non exposé : nginx proxie vers frontend:3000
+    depends_on:
+      - fastapi
+
+  # ── Nginx ───────────────────────────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: portfolio_nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Certificats Let's Encrypt (générés par le service certbot)
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      # Répertoire servi pour le challenge ACME HTTP-01
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      - frontend
+      - fastapi
+
+  # ── Certbot (renouvellement SSL) ────────────────────────────────────────────
+  # Obtention initiale :
+  #   docker compose -f docker-compose.prod.yml run --rm certbot \
+  #     certonly --webroot -w /var/www/certbot \
+  #     -d tondomaine.com -d www.tondomaine.com \
+  #     --email contact@tondomaine.com --agree-tos --no-eff-email
+  #
+  # Renouvellement (à ajouter en cron sur l'hôte) :
+  #   docker compose -f docker-compose.prod.yml run --rm certbot renew \
+  #     && docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
+  certbot:
+    image: certbot/certbot
+    volumes:
+      - ./nginx/ssl:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+
+volumes:
+  postgres_data:
+  certbot_www:

@@ -1,0 +1,76 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Taille du diff ────────────────────────────────────
+  diff-size:
+    name: Check PR size
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check diff size
+        run: |
+          LINES=$(git diff origin/main...HEAD --stat | tail -1 | grep -oP '\d+ insertion' | grep -oP '\d+')
+          echo "Lines changed: ${LINES:-0}"
+          if [ "${LINES:-0}" -gt 500 ]; then
+            echo "::warning::Cette PR est volumineuse (${LINES} lignes). Pense à la découper."
+          fi
+
+  # ── Vérification .env non commité ─────────────────────
+  no-secrets:
+    name: Check no secrets committed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for .env files
+        run: |
+          if git diff origin/main...HEAD --name-only | grep -E '\.env($|\.)'; then
+            echo "::error::Fichier .env détecté dans la PR ! Ne jamais commiter les secrets."
+            exit 1
+          fi
+      - name: Scan for secrets patterns
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          extra_args: --only-verified
+
+  # ── Commentaire automatique sur la PR ────────────────
+  pr-summary:
+    name: PR Summary comment
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Generate summary
+        run: |
+          FILES=$(git diff origin/main...HEAD --name-only | wc -l)
+          BACKEND=$(git diff origin/main...HEAD --name-only | grep '^Backend/' | wc -l)
+          FRONTEND=$(git diff origin/main...HEAD --name-only | grep '^Frontend/' | wc -l)
+          echo "FILES=$FILES" >> $GITHUB_ENV
+          echo "BACKEND=$BACKEND" >> $GITHUB_ENV
+          echo "FRONTEND=$FRONTEND" >> $GITHUB_ENV
+      - name: Comment PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## 📋 Résumé automatique
+            | Fichiers modifiés | Backend | Frontend |
+            |---|---|---|
+            | ${{ env.FILES }} | ${{ env.BACKEND }} | ${{ env.FRONTEND }} |
+
+            **CI Jobs :** Lint ✓ · TypeCheck ✓ · Tests ✓
+            **Prêt pour merge** une fois les checks verts.`
+            })

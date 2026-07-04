@@ -1,0 +1,137 @@
+# Portfolio RAG — environnement de développement (hot reload actif)
+#
+# Prérequis : copier .env.example → .env et renseigner les secrets
+#   cp .env.example .env
+#
+# Démarrage :
+#   docker compose up -d
+#   docker compose exec fastapi alembic upgrade head   # première fois
+#   docker compose exec fastapi python scripts/seed.py # données de test
+#
+# ⚠️  schema.sql vs Alembic
+#   Le volume postgres init exécute schema.sql à la PREMIÈRE création du volume.
+#   Si Alembic gère le schéma, marquer les migrations comme appliquées après :
+#     docker compose exec fastapi alembic stamp head
+#   Supprimer le volume postgres_data pour repartir d'une base vide :
+#     docker compose down -v && docker compose up -d
+
+services:
+
+  # ── PostgreSQL + pgvector ─────────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: portfolio_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       portfolio
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Exécuté automatiquement à la première création du volume uniquement.
+      # Crée les extensions (vector, uuid-ossp, pg_trgm) et le schéma complet.
+      - ./Backend/scripts/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d portfolio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── FastAPI + uvicorn --reload ────────────────────────────────────────────
+  fastapi:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+      # Stage builder : a gcc + libpq-dev + packages Python installés.
+      # PYTHONPATH et PATH sont positionnés dans ce stage pour rendre uvicorn
+      # et les packages importables sans passer par le stage runner.
+      target: builder
+    container_name: portfolio_api
+    restart: unless-stopped
+    command: >
+      uvicorn app.main:app
+        --host 0.0.0.0
+        --port 8000
+        --reload
+        --no-server-header
+    volumes:
+      # Hot reload : monte le code source du host dans le container
+      - ./Backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL:               postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/portfolio
+      OPENAI_API_KEY:             ${OPENAI_API_KEY}
+      ADMIN_API_KEY:              ${ADMIN_API_KEY:-secret-local}
+      RAG_API_KEY:                ${RAG_API_KEY:-rag-dev-secret-local}
+      ENVIRONMENT:                development
+      DEBUG:                      "true"
+      CORS_ORIGINS:               '["http://localhost:3000"]'
+      # Next.js est accessible sous le nom de service "frontend" dans le réseau Docker.
+      # FastAPI utilise cette URL pour déclencher la revalidation ISR après un update.
+      NEXTJS_REVALIDATE_URL:      http://frontend:3000
+      NEXTJS_REVALIDATE_SECRET:   ${NEXTJS_REVALIDATE_SECRET:-secret-local}
+    env_file:
+      # Variables non-secrètes : modèles OpenAI, config S3, etc.
+      - ./Backend/.env.docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ── Next.js dev server ────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+      # Stage deps uniquement : node_modules installés, pas de next build.
+      # Évite de lancer la compilation de production (~2-3 min) juste pour dev.
+      target: deps
+    container_name: portfolio_next
+    restart: unless-stopped
+    command: npm run dev
+    volumes:
+      # Hot reload : source du host par-dessus l'image
+      - ./Frontend:/app
+      # Les volumes anonymes suivants ont priorité sur le bind mount ci-dessus
+      # pour ces deux répertoires — ils conservent les artefacts du container
+      # et empêchent le host (souvent vide) de les écraser au démarrage.
+      - /app/node_modules
+      - /app/.next
+    ports:
+      - "3000:3000"
+    environment:
+      # URL appelée par le NAVIGATEUR → doit pointer sur localhost (hôte)
+      NEXT_PUBLIC_API_URL:        http://localhost:8000
+      # URL appelée par le SERVEUR Next.js (Server Components, API routes)
+      # → doit utiliser le nom de service Docker, pas localhost
+      FASTAPI_INTERNAL_URL:       http://fastapi:8000
+      AUTH_URL:                   http://localhost:3000
+      # AUTH_SECRET, ADMIN_EMAIL, ADMIN_HASHED_PASSWORD, ADMIN_API_KEY, RAG_API_KEY
+      # et NEXTJS_REVALIDATE_SECRET sont chargés depuis ./Frontend/.env.local (volume monté).
+      # Ne pas les redéfinir ici : @next/env applique une substitution de variables sur les
+      # valeurs de .env.local quand la var est déjà dans process.env — ce qui corrompt
+      # les hashes bcrypt ($2b$12$...) en résolvant $2b et $12 comme des variables vides.
+    env_file:
+      # Variables non-secrètes : Resend, Upstash, MOCK_CHAT, etc.
+      - ./Frontend/.env.docker
+    depends_on:
+      fastapi:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/api/health',r=>{if(r.statusCode!==200)process.exit(1)}).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+volumes:
+  postgres_data:
+    driver: local

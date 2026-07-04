@@ -1,0 +1,103 @@
+services:
+
+  # ── FastAPI backend ───────────────────────────────────────────────
+  - type: web
+    name: portfolio-api
+    runtime: docker
+    dockerfilePath: ./Backend/Dockerfile
+    dockerContext: ./Backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: portfolio-db
+          property: connectionString
+      - key: ENVIRONMENT
+        value: production
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_EMBEDDING_MODEL
+        value: text-embedding-3-small
+      - key: OPENAI_CHAT_MODEL
+        value: gpt-4o
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: RAG_API_KEY
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      # FastAPI appellera le frontend pour déclencher ISR — à setter manuellement
+      # après création du service portfolio-next (ex: https://portfolio-next.onrender.com)
+      - key: NEXTJS_REVALIDATE_URL
+        sync: false
+      - key: NEXTJS_REVALIDATE_SECRET
+        sync: false
+      # CORS : remplace par ton domaine réel
+      - key: CORS_ORIGINS
+        value: '["https://portfolio-next.onrender.com"]'
+      # AWS S3 (optionnel — images projets)
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: eu-west-3
+      - key: S3_BUCKET_NAME
+        sync: false
+      - key: S3_PUBLIC_URL
+        sync: false
+
+  # ── Next.js frontend ──────────────────────────────────────────────
+  - type: web
+    name: portfolio-next
+    runtime: docker
+    dockerfilePath: ./Frontend/Dockerfile
+    dockerContext: ./Frontend
+    plan: free
+    healthCheckPath: /api/health
+    # NEXT_PUBLIC_API_URL est inlinée par webpack au build :
+    # il faut la passer en build arg ET en env var runtime.
+    dockerBuildArgs:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://portfolio-api.onrender.com
+    envVars:
+      # URL appelée par le navigateur → domaine public du backend
+      - key: NEXT_PUBLIC_API_URL
+        value: https://portfolio-api.onrender.com
+      # URL appelée par les Server Components → URL interne Render (private service)
+      # Remplace par l'URL interne si tu passes sur un plan payant avec private services
+      - key: FASTAPI_INTERNAL_URL
+        value: https://portfolio-api.onrender.com
+      # NextAuth
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_HASHED_PASSWORD
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: AUTH_URL
+        value: https://portfolio-next.onrender.com
+      # RAG / revalidation — doit matcher le backend
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: RAG_API_KEY
+        sync: false
+      - key: NEXTJS_REVALIDATE_SECRET
+        sync: false
+      # Email Resend (optionnel)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: TO_EMAIL
+        sync: false
+      # Upstash Redis rate limiting (optionnel)
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+
+databases:
+  - name: portfolio-db
+    databaseName: portfolio
+    user: postgres
+    plan: free

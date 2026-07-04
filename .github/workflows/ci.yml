@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Job 1 : Frontend lint + typecheck + build ─────────
+  lint-frontend:
+    name: Frontend — Lint & TypeCheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Build check
+        run: npm run build
+        env:
+          # Variables minimales pour que le build passe
+          NEXT_PUBLIC_API_URL: http://localhost:8000
+          AUTH_SECRET: ci-secret-32-chars-minimum-here
+          ADMIN_EMAIL: ci@test.com
+          ADMIN_HASHED_PASSWORD: $2b$12$ciHashForTestingOnlyNotRealHash1234
+          RAG_API_KEY: ci-key
+          NEXTJS_REVALIDATE_SECRET: ci-secret
+          MOCK_CHAT: "true"
+
+  # ── Job 2 : Backend tests ─────────────────────────────
+  test-backend:
+    name: Backend — Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Backend
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: portfolio_test
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: Backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run migrations
+        run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/portfolio_test
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short --cov=app --cov-report=term-missing
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/portfolio_test
+          OPENAI_API_KEY: sk-test-fake-key-for-ci
+          ADMIN_API_KEY: ci-test-key
+          ENVIRONMENT: development
+          CORS_ORIGINS: '["http://localhost:3000"]'
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: Backend/htmlcov/

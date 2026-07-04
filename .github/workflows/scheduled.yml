@@ -1,0 +1,89 @@
+name: Scheduled Maintenance
+
+on:
+  schedule:
+    - cron: '0 3 * * 1'   # Chaque lundi à 3h du matin
+
+  workflow_dispatch:        # Déclenchement manuel depuis GitHub UI
+    inputs:
+      task:
+        description: 'Tâche à exécuter'
+        required: true
+        type: choice
+        options:
+          - health-check
+          - reindex
+          - backup-db
+
+jobs:
+  # ── Health check hebdomadaire ─────────────────────────
+  health-check:
+    name: Weekly Health Check
+    runs-on: ubuntu-latest
+    if: github.event.inputs.task == 'health-check' || github.event_name == 'schedule'
+
+    steps:
+      - name: Check production health
+        run: |
+          STATUS=$(curl -sf ${{ secrets.PROD_URL }}/api/health | jq -r '.status')
+          API_STATUS=$(curl -sf ${{ secrets.PROD_API_URL }}/health | jq -r '.status')
+
+          echo "Frontend: $STATUS"
+          echo "API: $API_STATUS"
+
+          if [ "$STATUS" != "healthy" ] || [ "$API_STATUS" != "healthy" ]; then
+            echo "::error::Production dégradée ! Frontend=$STATUS API=$API_STATUS"
+            exit 1
+          fi
+          echo "✓ Production saine"
+
+      - name: Notify on failure
+        if: failure()
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd /opt/portfolio
+            docker compose -f docker-compose.prod.yml logs \
+              --tail=50 fastapi frontend
+
+  # ── Réindexation hebdomadaire pgvector ────────────────
+  reindex:
+    name: Weekly RAG Reindex
+    runs-on: ubuntu-latest
+    if: github.event.inputs.task == 'reindex' || github.event_name == 'schedule'
+
+    steps:
+      - name: Trigger reindex via API
+        run: |
+          curl -X POST ${{ secrets.PROD_API_URL }}/admin/reindex \
+            -H "X-API-Key: ${{ secrets.PROD_ADMIN_API_KEY }}" \
+            -f
+          echo "✓ Réindexation déclenchée"
+
+  # ── Backup base de données ────────────────────────────
+  backup-db:
+    name: Database Backup
+    runs-on: ubuntu-latest
+    if: github.event.inputs.task == 'backup-db' || github.event_name == 'schedule'
+
+    steps:
+      - name: Backup PostgreSQL to S3
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            DATE=$(date +%Y%m%d_%H%M%S)
+            docker compose -f /opt/portfolio/docker-compose.prod.yml \
+              exec -T postgres \
+              pg_dump -U postgres portfolio \
+              | gzip > /tmp/portfolio_backup_$DATE.sql.gz
+
+            aws s3 cp /tmp/portfolio_backup_$DATE.sql.gz \
+              s3://${{ secrets.S3_BUCKET_NAME }}/backups/
+            rm /tmp/portfolio_backup_$DATE.sql.gz
+            echo "✓ Backup $DATE uploadé sur S3"

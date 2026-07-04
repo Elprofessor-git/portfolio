@@ -1,0 +1,24 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+psycopg2-binary
+alembic
+pgvector
+python-dotenv
+pydantic-settings
+pydantic[email]
+slowapi
+python-multipart
+boto3
+openai
+tiktoken
+tenacity
+httpx
+# Testing
+aiosqlite
+pytest
+pytest-asyncio
+pytest-mock
+bleach
+structlog
