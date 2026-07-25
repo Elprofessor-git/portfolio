@@ -1,4 +1,4 @@
-import { env, backendUrl } from '@/lib/env'
+import { backendUrl } from '@/lib/env'
 const BACKEND_URL = backendUrl;
 
 export async function GET(

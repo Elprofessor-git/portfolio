@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { env, backendUrl } from '@/lib/env'
+import { backendUrl } from '@/lib/env'
 
 const BACKEND_URL = backendUrl;
 const TIMEOUT_MS  = 5_000;

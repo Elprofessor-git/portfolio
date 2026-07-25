@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join }      from 'node:path';
-import { env, backendUrl } from '@/lib/env'
+import { backendUrl } from '@/lib/env'
 
 const BACKEND_URL = backendUrl;
 const CV_FILENAME = 'CV-Boubaker.pdf';

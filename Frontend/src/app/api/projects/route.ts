@@ -19,7 +19,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import type { ProjectPreview } from '@/types/project';
-import { env, backendUrl } from '@/lib/env'
+import { backendUrl } from '@/lib/env'
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 

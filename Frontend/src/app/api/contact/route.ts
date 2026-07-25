@@ -3,7 +3,7 @@ import { Ratelimit }                 from '@upstash/ratelimit';
 import { Redis }                     from '@upstash/redis';
 import { Resend }                    from 'resend';
 import { z }                         from 'zod';
-import { env }                       from '@/lib/env';
+import { env, backendUrl }           from '@/lib/env';
 import { ContactSchema }             from '@/lib/validations/contact';
 import {
   renderEmail,
