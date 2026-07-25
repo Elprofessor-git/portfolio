@@ -1,0 +1,25 @@
+# Dépendances — reconstruites dans le stage deps
+node_modules
+
+# Build output — reconstruit dans le stage builder
+.next
+
+# Secrets et config locale — jamais dans l'image
+.env.local
+.env*.local
+
+# Fichiers inutiles au build
+README.md
+.git
+.gitignore
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE et OS
+.DS_Store
+.vscode
+.idea
+*.swp

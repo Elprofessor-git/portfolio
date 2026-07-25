@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Variables CSS des polices ─────────────────────────────────────────────── */
+:root {
+  --font-inter:           'Inter', sans-serif;
+  --font-jetbrains-mono:  'JetBrains Mono', monospace;
+}
+
+/* ── Couleurs de base ──────────────────────────────────────────────────────── */
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #030712;
+    --foreground: #f9fafb;
+  }
+}
+
+/* ── Typographie de base ───────────────────────────────────────────────────── */
+@layer base {
+  body {
+    color:       var(--foreground);
+    background:  var(--background);
+    font-family: var(--font-inter), system-ui, sans-serif;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  }
+
+  /* Scroll fluide global */
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* Sélection de texte colorée */
+  ::selection {
+    background-color: #6366f133;
+    color: inherit;
+  }
+}
+
+/* ── Prose (Tailwind Typography) — surcharges design portfolio ────────────── */
+@layer components {
+  .prose {
+    /* Liens : violet à la place du bleu par défaut du plugin */
+    --tw-prose-links:        theme('colors.violet.600');
+    --tw-prose-invert-links: theme('colors.violet.400');
+  }
+
+  /* H2 : filet séparateur bas — utilise la variable hr du plugin,
+     retournée automatiquement par dark:prose-invert */
+  .prose h2 {
+    border-bottom: 1px solid var(--tw-prose-hr);
+    padding-bottom: 0.5rem;
+  }
+
+  /* <pre> : neutre — CodeBlock gère son propre fond et padding */
+  .prose pre {
+    padding: 0 !important;
+    background-color: transparent !important;
+  }
+
+  /* Images : coins arrondis */
+  .prose img {
+    border-radius: 0.75rem;
+  }
+
+  /* Liens : épaisseur fine du soulignement */
+  .prose a {
+    text-decoration-thickness: 1px;
+  }
+
+  /* Code inline uniquement (hors <pre>) */
+  .prose :where(code):not(:where(pre *)) {
+    background-color: theme('colors.slate.100');
+    padding: 0.15em 0.4em;
+    border-radius: 0.25rem;
+    font-size: 0.875em;
+    font-weight: 600;
+  }
+
+  /* Dark : inline code — activé par OS preference ou par class="dark" sur <html> */
+  @media (prefers-color-scheme: dark) {
+    .prose :where(code):not(:where(pre *)) {
+      background-color: theme('colors.slate.800');
+    }
+  }
+
+  .dark .prose :where(code):not(:where(pre *)) {
+    background-color: theme('colors.slate.800');
+  }
+}
+
+/* ── Utilitaires ───────────────────────────────────────────────────────────── */
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* Masque le scrollbar tout en gardant le scroll fonctionnel */
+  .scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Dégradé de fondu en bas d'une liste scrollable */
+  .fade-bottom {
+    -webkit-mask-image: linear-gradient(to bottom, black 80%, transparent 100%);
+    mask-image:         linear-gradient(to bottom, black 80%, transparent 100%);
+  }
+}
