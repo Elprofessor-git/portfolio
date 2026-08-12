@@ -10,7 +10,7 @@ jobs:
     name: Check PR size
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Check diff size
@@ -26,7 +26,7 @@ jobs:
     name: Check no secrets committed
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check for .env files
         run: |
           if git diff origin/main...HEAD --name-only | grep -E '\.env($|\.)'; then
@@ -48,7 +48,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - name: Generate summary
         run: |
