@@ -6,7 +6,7 @@ import Image            from "next/image"
 import { toast }        from "sonner"
 import { IconCloudUpload, IconGripVertical, IconX } from "@tabler/icons-react"
 import type { ProjectImage } from "@/types/project"
-import { useS3Upload, type UploadPhase } from "@/hooks/useS3Upload"
+import { useStorageUpload, type UploadPhase } from "@/hooks/useStorageUpload"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -35,6 +35,9 @@ function truncate(s: string, max = 20): string {
 }
 
 function keyFromUrl(url: string): string {
+  // Supabase public URL: .../object/public/{bucket}/{key} → {key}
+  const match = url.match(/\/object\/public\/[^/]+\/(.+)$/)
+  if (match) return match[1]
   try { return new URL(url).pathname.slice(1) } catch { return url }
 }
 
@@ -61,7 +64,7 @@ export default function ImageUploader({
   projectId,
   maxImages = 8,
 }: ImageUploaderProps) {
-  const { uploadFile } = useS3Upload()
+  const { uploadFile } = useStorageUpload()
 
   const [pending,       setPending]       = useState<Map<string, PendingFile>>(new Map())
   const [deletingKeys,  setDeletingKeys]  = useState<Set<string>>(new Set())

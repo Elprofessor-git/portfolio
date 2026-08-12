@@ -203,7 +203,9 @@ async def health_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     # Config check
     checks["environment"]       = settings.ENVIRONMENT
     checks["openai_configured"] = bool(settings.OPENAI_API_KEY)
-    checks["s3_configured"]     = bool(settings.S3_BUCKET_NAME)
+    checks["storage_configured"] = bool(
+        settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY
+    )
 
     status = "healthy" if all(
         v == "ok" or (isinstance(v, str) and v.startswith("ok"))

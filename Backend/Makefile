@@ -1,5 +1,5 @@
 .PHONY: run migrate rollback rollback-all migration migration-manual \
-        history current heads db-reset seed test reindex setup-s3 verify-schema
+        history current heads db-reset seed test reindex setup-supabase setup-s3 verify-schema
 
 run:
 	.venv/bin/uvicorn app.main:app --reload --port 8000 --no-server-header
@@ -50,6 +50,10 @@ seed:
 reindex:
 	.venv/bin/python scripts/reindex.py
 
+setup-supabase:
+	.venv/bin/python scripts/setup-supabase.py
+
+# AWS S3 — MASQUÉ, conservé pour un éventuel retour
 setup-s3:
 	.venv/bin/python scripts/setup-s3.py
 

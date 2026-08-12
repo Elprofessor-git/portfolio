@@ -64,26 +64,58 @@ jobs:
           echo "✓ Réindexation déclenchée"
 
   # ── Backup base de données ────────────────────────────
+  # Base PostgreSQL et Storage sur Supabase (remplace Render Postgres + AWS S3)
   backup-db:
     name: Database Backup
     runs-on: ubuntu-latest
     if: github.event.inputs.task == 'backup-db' || github.event_name == 'schedule'
 
     steps:
-      - name: Backup PostgreSQL to S3
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script: |
-            DATE=$(date +%Y%m%d_%H%M%S)
-            docker compose -f /opt/portfolio/docker-compose.prod.yml \
-              exec -T postgres \
-              pg_dump -U postgres portfolio \
-              | gzip > /tmp/portfolio_backup_$DATE.sql.gz
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
 
-            aws s3 cp /tmp/portfolio_backup_$DATE.sql.gz \
-              s3://${{ secrets.S3_BUCKET_NAME }}/backups/
-            rm /tmp/portfolio_backup_$DATE.sql.gz
-            echo "✓ Backup $DATE uploadé sur S3"
+      - name: Dump Supabase PostgreSQL
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          # DSN Supabase (pooler) : postgresql://postgres.REF:mdp@aws-0-REGION.pooler.supabase.com:6543/postgres
+          pg_dump --no-owner --no-privileges "$SUPABASE_DB_URL" \
+            | gzip > /tmp/portfolio_backup_$(date +%Y%m%d_%H%M%S).sql.gz
+          ls -lh /tmp/portfolio_backup_*.sql.gz
+
+      - name: Upload backup to Supabase Storage
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+        run: |
+          BACKUP_FILE=$(ls /tmp/portfolio_backup_*.sql.gz | head -1)
+          curl -sf -X POST \
+            "$SUPABASE_URL/storage/v1/object/$SUPABASE_BUCKET/backups/$(basename "$BACKUP_FILE")" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Content-Type: application/gzip" \
+            --data-binary @"$BACKUP_FILE"
+          rm "$BACKUP_FILE"
+          echo "✓ Backup uploadé sur Supabase Storage"
+
+      # ⚠️ Variante AWS S3 (MASQUÉE — conservée pour un éventuel retour).
+      #   Au lieu des 3 steps ci-dessus, utiliser :
+      #   - name: Backup PostgreSQL to S3
+      #     uses: appleboy/ssh-action@v1
+      #     with:
+      #       host: ${{ secrets.VPS_HOST }}
+      #       username: ${{ secrets.VPS_USER }}
+      #       key: ${{ secrets.VPS_SSH_KEY }}
+      #       script: |
+      #         DATE=$(date +%Y%m%d_%H%M%S)
+      #         docker compose -f /opt/portfolio/docker-compose.prod.yml \
+      #           exec -T postgres \
+      #           pg_dump -U postgres portfolio \
+      #           | gzip > /tmp/portfolio_backup_$DATE.sql.gz
+      #
+      #         aws s3 cp /tmp/portfolio_backup_$DATE.sql.gz \
+      #           s3://${{ secrets.S3_BUCKET_NAME }}/backups/
+      #         rm /tmp/portfolio_backup_$DATE.sql.gz
+      #         echo "✓ Backup $DATE uploadé sur S3"

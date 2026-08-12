@@ -10,6 +10,7 @@ pydantic-settings
 pydantic[email]
 slowapi
 python-multipart
+# boto3 (AWS S3 — MASQUÉ, inutilisé actuellement ; conservé pour rollback)
 boto3
 openai
 tiktoken

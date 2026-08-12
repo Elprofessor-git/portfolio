@@ -23,8 +23,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "Content-Security-Policy": (
                 settings.SECURITY_CSP or (
                     "default-src 'self'; "
-                    "connect-src 'self' https://api.openai.com; "
-                    "img-src 'self' data: https://*.s3.amazonaws.com;"
+                    # connect-src autorise le PUT navigateur → Supabase Storage
+                    "connect-src 'self' https://api.openai.com https://*.supabase.co; "
+                    "img-src 'self' data: https://*.supabase.co;"
                 )
                 if settings.ENVIRONMENT == "production" else ""
             ),

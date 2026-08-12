@@ -49,13 +49,22 @@ class Settings(BaseSettings):
             )
         return v
 
+    # ── Supabase (Storage + PostgreSQL) ────────────────
+    SUPABASE_URL: str | None = None            # ex: https://abcd.supabase.co
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None
+    SUPABASE_BUCKET: str = 'portfolio'
+    MAX_FILE_SIZE_MB: int = 5
+
     # ── AWS / S3 ─────────────────────────────────────────
+    # ⚠️ MASQUÉ — gardé pour un éventuel retour à AWS S3.
+    # Le service actif est Supabase (storage_service.py). Réactiver AWS :
+    #   1. remplacer l'import `storage_service` par `s3_service` dans les routers
+    #   2. décommenter AWS_* / S3_* dans l'env dédié
     AWS_ACCESS_KEY_ID: str | None = None
     AWS_SECRET_ACCESS_KEY: str | None = None
     AWS_REGION: str = 'eu-west-3'
     S3_BUCKET_NAME: str | None = None
     S3_PUBLIC_URL: str | None = None
-    MAX_FILE_SIZE_MB: int = 5
 
     # ── Sécurité ─────────────────────────────────────────
     ADMIN_API_KEY: str
@@ -83,10 +92,10 @@ class Settings(BaseSettings):
             return self
 
         missing = []
-        if not self.AWS_ACCESS_KEY_ID:
-            missing.append('AWS_ACCESS_KEY_ID')
-        if not self.S3_BUCKET_NAME:
-            missing.append('S3_BUCKET_NAME')
+        if not self.SUPABASE_URL:
+            missing.append('SUPABASE_URL')
+        if not self.SUPABASE_SERVICE_ROLE_KEY:
+            missing.append('SUPABASE_SERVICE_ROLE_KEY')
         if self.ADMIN_API_KEY == 'secret-local':
             missing.append('ADMIN_API_KEY (valeur "secret-local" interdite en prod)')
         if self.SECRET_KEY == 'change-me-in-production':

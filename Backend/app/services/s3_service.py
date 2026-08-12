@@ -1,3 +1,13 @@
+"""
+⚠️ MASQUÉ — ancien stockage AWS S3, conservé pour un éventuel retour.
+
+Le stockage actif est Supabase (voir `storage_service.py`).
+Pour réactiver AWS S3 :
+  1. dans les routers, remplacer `from app.services.storage_service import storage`
+     par `from app.services.s3_service import s3`
+  2. déclarer AWS_* / S3_* dans l'environnement
+  3. (option) exécuter `python scripts/setup-s3.py`
+"""
 import re
 from dataclasses import dataclass
 from uuid import uuid4

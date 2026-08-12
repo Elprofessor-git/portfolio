@@ -1,7 +1,6 @@
 import logging
 import uuid
 
-from botocore.exceptions import ClientError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
@@ -11,7 +10,7 @@ from app.database import get_db
 from app.dependencies import AdminRequired
 from app.middleware.rate_limiter import limiter
 from app.models.project_image import ProjectImage
-from app.services.s3_service import s3
+from app.services.storage_service import StorageError, storage
 
 logger = logging.getLogger(__name__)
 
@@ -82,13 +81,16 @@ async def presign_upload(
     _: AdminRequired = None,
 ) -> PresignedUploadResponse:
     try:
-        result = s3.generate_presigned_upload(
+        result = await storage.generate_presigned_upload(
             filename=body.filename,
             content_type=body.content_type,
             folder=body.folder,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except StorageError as exc:
+        logger.error("Presign Supabase error: %s", exc)
+        raise HTTPException(status_code=502, detail="Erreur stockage")
     return PresignedUploadResponse(
         url=result.url,
         fields=result.fields,
@@ -104,18 +106,16 @@ async def confirm_upload(
     db: AsyncSession = Depends(get_db),
 ) -> ConfirmResponse:
     try:
-        s3.client.head_object(Bucket=s3.bucket, Key=body.key)
-    except ClientError as exc:
-        error_code = exc.response["Error"]["Code"]
-        if error_code in ("404", "NoSuchKey"):
+        if not await storage.object_exists(body.key):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Fichier introuvable dans S3",
+                detail="Fichier introuvable dans le stockage",
             )
-        logger.error("S3 head_object error for key=%s: %s", body.key, exc)
-        raise HTTPException(status_code=502, detail="Erreur S3")
+    except StorageError as exc:
+        logger.error("Supabase object_exists error for key=%s: %s", body.key, exc)
+        raise HTTPException(status_code=502, detail="Erreur stockage")
 
-    public_url = s3.get_public_url(body.key)
+    public_url = storage.get_public_url(body.key)
     image_id: str | None = None
 
     if body.project_id is not None:
@@ -139,9 +139,9 @@ async def delete_upload(
     _: AdminRequired = None,
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await s3.delete_file(key)
+    await storage.delete_file(key)
 
-    public_url = s3.get_public_url(key)
+    public_url = storage.get_public_url(storage.extract_key(key))
     result = await db.execute(
         select(ProjectImage).where(ProjectImage.url == public_url)
     )

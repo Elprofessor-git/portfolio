@@ -7,7 +7,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
-from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
@@ -30,7 +29,7 @@ from app.services.embedder import embedder
 from app.services.indexer import indexer
 from app.services.project_service import _unique_slug, get_project_by_id
 from app.services.revalidation_service import revalidate_nextjs
-from app.services.s3_service import s3
+from app.services.storage_service import storage
 
 logger = logging.getLogger(__name__)
 
@@ -622,12 +621,11 @@ async def health_check(_auth: AdminRequired) -> dict:
         except Exception:
             return False
 
-    async def _check_s3() -> bool:
-        if not settings.AWS_ACCESS_KEY_ID or not settings.S3_BUCKET_NAME:
+    async def _check_storage() -> bool:
+        if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
             return False
         try:
-            await asyncio.to_thread(s3.client.head_bucket, Bucket=s3.bucket)
-            return True
+            return await storage.check_bucket()
         except Exception:
             return False
 
@@ -641,11 +639,11 @@ async def health_check(_auth: AdminRequired) -> dict:
         except Exception:
             return False
 
-    db_ok, pgvector_ok, openai_ok, s3_ok, nextjs_ok = await asyncio.gather(
+    db_ok, pgvector_ok, openai_ok, storage_ok, nextjs_ok = await asyncio.gather(
         _check_database(),
         _check_pgvector(),
         _check_openai(),
-        _check_s3(),
+        _check_storage(),
         _check_nextjs(),
     )
 
@@ -653,7 +651,7 @@ async def health_check(_auth: AdminRequired) -> dict:
         "database": db_ok,
         "pgvector": pgvector_ok,
         "openai":   openai_ok,
-        "s3":       s3_ok,
+        "storage":  storage_ok,
         "nextjs":   nextjs_ok,
     }
 
@@ -674,15 +672,15 @@ async def delete_all_project_images(
         ).scalars().all()
     )
 
-    # Best-effort parallel S3 deletion — log failures, don't abort
+    # Best-effort parallel storage deletion — log failures, don't abort
     s3_tasks = [
-        s3.delete_file(urlparse(img.url).path.lstrip("/"))
+        storage.delete_file(storage.extract_key(img.url))
         for img in images
     ]
     s3_results = await asyncio.gather(*s3_tasks, return_exceptions=True)
     for img, result in zip(images, s3_results):
         if isinstance(result, Exception):
-            logger.warning("S3 delete failed for %s: %s", img.url, result)
+            logger.warning("Storage delete failed for %s: %s", img.url, result)
 
     await db.execute(delete(ProjectImage).where(ProjectImage.project_id == project_id))
     await db.commit()
@@ -720,12 +718,12 @@ async def duplicate_project(
 
     new_cover_url: str | None = None
     for img in original.images:
-        source_key = urlparse(img.url).path.lstrip("/")
+        source_key = storage.extract_key(img.url)
         filename   = source_key.rsplit("/", 1)[-1]
         dest_key   = f"projects/{uuid4().hex}/{filename}"
         try:
-            await s3.copy_file(source_key, dest_key)
-            new_url = s3.get_public_url(dest_key)
+            await storage.copy_file(source_key, dest_key)
+            new_url = storage.get_public_url(dest_key)
             db.add(ProjectImage(
                 project_id=new_project.id,
                 url=new_url,

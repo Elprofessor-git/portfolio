@@ -1,4 +1,8 @@
 """
+⚠️ MASQUÉ — configuration AWS S3, conservée pour un éventuel retour.
+
+Le stockage actif est Supabase : utilisez plutôt scripts/setup-supabase.py.
+Revenez à AWS en créant un compte puis en réactivant les variables AWS_* / S3_*.
 Configure le bucket S3 au premier déploiement.
 Run from backend/: python scripts/setup-s3.py
 Or: make setup-s3
